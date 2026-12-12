@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FontsMaker：把開源字型改成適合電子書閱讀器的版本</title>
+<meta name="description" content="在 Kobo 上太細就加粗、閱讀器不支援直排就做偽直排、簡體書想看繁體字形就簡轉繁。調好的設定存成配方，用命令列可以重建出位元組相同的字型。支援 macOS 與 iPhone／iPad。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="FontsMaker：把開源字型改成適合電子書閱讀器的版本">
+<meta property="og:description" content="加粗、偽直排、簡轉繁。調好的設定存成配方，用命令列重建出位元組相同的字型。">
+<meta property="og:url" content="https://linzeyan.github.io/FontsMaker/">
+<meta property="og:image" content="https://linzeyan.github.io/FontsMaker/icon.png">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="./"><img src="icon.png" alt="" width="34" height="34">FontsMaker</a>
+    <nav aria-label="頁面章節">
+      <ul>
+        <li><a href="#effects">效果</a></li>
+        <li><a href="#screens">畫面</a></li>
+        <li><a href="#flow">流程</a></li>
+        <li><a href="#install">安裝</a></li>
+        <li><a href="#cli">命令列</a></li>
+        <li><a href="https://github.com/linzeyan/FontsMaker">GitHub</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div>
+        <p class="eyebrow">macOS · iPhone／iPad · CLI</p>
+        <h1>把開源字型，改成你的閱讀器讀得舒服的樣子</h1>
+        <p class="lede">在 Kobo 上太細就加粗、閱讀器不支援直排就做偽直排、簡體書想看繁體字形就簡轉繁。調好的設定存成一份「配方」，用命令列可以重建出位元組相同的字型。</p>
+        <div class="actions">
+          <a class="btn" href="https://github.com/linzeyan/FontsMaker/releases/latest">下載 macOS App</a>
+          <a class="btn ghost" href="#cli">看命令列用法</a>
+        </div>
+        <p class="meta">最新版本 v0.1.0 · 需要 macOS 14 以上</p>
+      </div>
+
+      <figure class="proof">
+        <div class="sheet">
+          <div class="glyph" id="glyph" role="img" aria-label="永字：左半是原字，右半是加粗後的示意">
+            <span class="thin" aria-hidden="true">永</span>
+            <span class="bold" aria-hidden="true">永</span>
+          </div>
+          <label for="w">筆畫增厚 <input id="w" type="range" min="0" max="30" value="12"><output id="wv" for="w">12</output></label>
+        </div>
+        <figcaption><span>左：原字</span><span>右：加粗（示意）</span></figcaption>
+      </figure>
+    </div>
+
+    <section id="effects" aria-labelledby="effects-h">
+      <h2 id="effects-h">三種常見的改法</h2>
+      <p class="intro">挑一套字型，勾選需要的效果，匯出成 <code>.ttf</code>。</p>
+      <ul class="effects">
+        <li>
+          <h3>加粗</h3>
+          <div>
+            <p>電子紙上筆畫太細就加粗。App 會列出加粗後筆畫可能黏在一起的字，可以逐字決定：</p>
+            <ul>
+              <li>接受</li>
+              <li>不加粗</li>
+              <li>改用較小的粗細</li>
+              <li>改用另一套字型的字</li>
+            </ul>
+          </div>
+        </li>
+        <li>
+          <h3>直排閱讀（偽直排）</h3>
+          <p>給不支援直排的閱讀器用：每個字轉 90°，把書轉 90° 讀就是直排。</p>
+        </li>
+        <li>
+          <h3>簡體書顯示繁體</h3>
+          <div>
+            <p>可選台灣字形，並依詞彙選字，例如「里程碑」不會變成「裡程碑」。</p>
+            <p class="s2t" aria-label="里程碑保持原樣，裡程碑是錯誤的轉換"><span class="ok">里程碑</span><del>裡程碑</del></p>
+          </div>
+        </li>
+        <li>
+          <h3>英文排版與逐字造型</h3>
+          <div>
+            <p>字寬跟著加寬、字距、行高，也可以把中文字型附的英文字母換成另一套英文字型。</p>
+            <p>逐字修改造型：Mac 與 iPad 可以編輯，iPhone 只能檢視。</p>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <section id="screens" aria-labelledby="screens-h">
+      <h2 id="screens-h">畫面</h2>
+      <p class="intro">電子紙模擬頁面，橫排、直排都看得到。匯出後會用實際的字型檔再排一次版，確認系統讀得出來。</p>
+      <div class="shots">
+        <figure>
+          <img src="img/mac.jpg" width="1600" height="964" alt="macOS 版：左側是預設集與簡轉繁選項，右側是電子紙頁面預覽" loading="lazy">
+          <figcaption>macOS：簡轉繁，台灣異體字與依詞彙轉換都開啟。</figcaption>
+        </figure>
+        <div class="shots-row">
+          <figure>
+            <img src="img/ipad-vertical.jpg" width="1800" height="1240" alt="iPad 版：偽直排預覽，每個字轉 90°" loading="lazy">
+            <figcaption>iPad：偽直排預覽。</figcaption>
+          </figure>
+          <figure class="phone">
+            <img src="img/iphone-s2t.jpg" width="750" height="1334" alt="iPhone 版：簡轉繁後的電子紙頁面預覽" loading="lazy">
+            <figcaption>iPhone：簡轉繁預覽。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="flow" aria-labelledby="flow-h">
+      <h2 id="flow-h">三步完成</h2>
+      <ol class="steps">
+        <li><b>① 挑字型</b><span>內建目錄、網址或自己的字型檔。</span></li>
+        <li><b>② 調整</b><span>加粗、偽直排、簡轉繁、英文排版。</span></li>
+        <li><b>③ 匯出並安裝</b><span>選要讀的裝置，照該裝置的步驟安裝。</span></li>
+      </ol>
+      <div class="two">
+        <div>
+          <h3>字型來源</h3>
+          <ul>
+            <li>內建目錄：中文 12 套、English 15 套，都是核對過授權的 OFL 字型。</li>
+            <li>從網址加入：GitHub release 或檔案網址都可以，zip 會自動解開。</li>
+            <li>自己的字型檔：<code>.ttf</code>、<code>.otf</code>、<code>.ttc</code>、可變字型。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>匯出</h3>
+          <p>先選要放到哪裡讀：這台 Mac（僅 macOS，App 直接安裝，也能從 App 移除）、Kobo、Kindle、KOReader，或只存檔案。完成後顯示該裝置的安裝步驟。</p>
+          <ul>
+            <li>一起存下的檔案：字型 <code>.ttf</code>、配方 <code>.json</code>，以及來源字型的授權全文。</li>
+            <li>英文字型可以一次匯出 Regular／Italic／Bold／Bold Italic 四種樣式。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="license" aria-labelledby="license-h">
+      <h2 id="license-h">授權與命名</h2>
+      <p class="intro">內建目錄的字型都核對過授權，是 OFL 字型。修改受限的字型會被拒絕處理。新字型名稱不能包含原字型名稱；匯出前會提醒，原作者保留的名稱（RFN）要自己再確認一次。</p>
+    </section>
+
+    <section id="install" aria-labelledby="install-h">
+      <h2 id="install-h">安裝</h2>
+      <div class="installs">
+        <div class="install">
+          <h3>macOS App <span class="tag">macOS 14 以上 · Apple Silicon 與 Intel</span></h3>
+          <p>用 Homebrew：</p>
+          <pre><code>brew install --cask linzeyan/tools/fontsmaker</code></pre>
+          <p>或手動下載：</p>
+          <ol>
+            <li>到 <a href="https://github.com/linzeyan/FontsMaker/releases">Releases</a> 下載 <code>FontsMaker-&lt;版本&gt;-macos-universal.zip</code>。</li>
+            <li>解壓縮，把 FontsMaker.app 拖進「應用程式」。</li>
+            <li>App 沒有經過 Apple 公證，第一次開啟會被擋下：到「系統設定 › 隱私權與安全性」按「強制打開」，之後就能正常開啟。</li>
+          </ol>
+        </div>
+        <div class="install">
+          <h3>iPhone／iPad</h3>
+          <p>還沒有上架。iOS App 無法從下載的檔案安裝，要從原始碼建置（見<a href="#source">從原始碼建置</a>）。</p>
+        </div>
+        <div class="install" id="cli">
+          <h3>命令列工具 <code>fontsmaker</code></h3>
+          <p>給要批次產生字型、或把配方放進自動化流程的人。</p>
+          <ol>
+            <li>到 <a href="https://github.com/linzeyan/FontsMaker/releases">Releases</a> 下載 <code>FontsMaker-CLI-&lt;版本&gt;-macos-universal.zip</code>，然後解壓縮。</li>
+            <li>資料夾裡的 <code>fontsmaker</code> 和 <code>FontsMaker_FontsMakerKit.bundle</code> 要放在同一個資料夾，簡轉繁、直排用到的資料在 bundle 裡。</li>
+            <li>執行檔沒有經過公證，先解除隔離：
+              <pre><code>xattr -dr com.apple.quarantine FontsMaker-CLI-&lt;版本&gt;</code></pre></li>
+            <li>要在任何目錄都能執行，可以在 <code>PATH</code> 裡放一個指向它的 symlink：
+              <pre><code>ln -s "$PWD/FontsMaker-CLI-&lt;版本&gt;/fontsmaker" /usr/local/bin/fontsmaker</code></pre></li>
+          </ol>
+          <h3 class="cli">用法</h3>
+          <pre><code>fontsmaker inspect MyFont.ttf                  # 名稱、字數、外框格式、授權狀態、檔內宣告的保留名稱
+fontsmaker build recipe.json --out-dir out     # 依配方產生字型；有加粗的配方會另外輸出風險報表</code></pre>
+          <p>配方裡的來源字型路徑是相對於配方檔的位置，並用 sha256 鎖定來源檔。只要來源字型、配方和 FontsMaker 版本都相同，產出的檔案就逐位元組相同。範例在 <a href="https://github.com/linzeyan/FontsMaker/tree/main/recipes/examples">recipes/examples/</a>，App 匯出的 <code>.json</code> 也是同一種格式。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="source" aria-labelledby="source-h">
+      <h2 id="source-h">從原始碼建置</h2>
+      <p class="intro">需要 Xcode（Swift 6）。開發動作都從 <code>make</code> 進去，<code>make help</code> 會列出所有指令。</p>
+      <pre><code>make setup      # 安裝 xcodegen，下載測試用的參考字型，產生 Xcode 專案
+make test       # 引擎與 CLI 的測試，以及 macOS、iOS 模擬器上的 App 測試
+make run-mac    # 建置並啟動 macOS App
+make run        # 建置並在 iOS 模擬器啟動
+make cli        # 建置 CLI：.build/release/fontsmaker</code></pre>
+      <p class="note">App/FontsMaker.xcodeproj 由 App/project.yml 產生，不進版控。要改專案設定請改 project.yml，再執行 <code>make generate</code>。</p>
+    </section>
+  </main>
+
+  <footer>
+    <span>FontsMaker v0.1.0</span>
+    <span><a href="https://github.com/linzeyan/FontsMaker">GitHub</a> · <a href="https://github.com/linzeyan/FontsMaker/releases">Releases</a></span>
+  </footer>
+</div>
+<script>
+(function () {
+  var range = document.getElementById("w");
+  var out = document.getElementById("wv");
+  var glyph = document.getElementById("glyph");
+  range.addEventListener("input", function () {
+    glyph.style.setProperty("--w", range.value);
+    out.textContent = range.value;
+  });
+})();
+</script>
+</body>
+</html>

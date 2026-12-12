@@ -29,6 +29,14 @@
 
 ### macOS App
 
+用 Homebrew：
+
+```sh
+brew install --cask linzeyan/tools/fontsmaker
+```
+
+或手動下載：
+
 1. 到 [Releases](https://github.com/linzeyan/FontsMaker/releases) 下載 `FontsMaker-<版本>-macos-universal.zip`。需要 macOS 14 以上，Apple Silicon 與 Intel 都可以用。
 2. 解壓縮，把 FontsMaker.app 拖進「應用程式」。
 3. App 沒有經過 Apple 公證，第一次開啟會被擋下：到「系統設定 › 隱私權與安全性」按「強制打開」，之後就能正常開啟。
