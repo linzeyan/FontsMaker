@@ -100,7 +100,7 @@ struct ExportActions: View {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ExportSet", isDirectory: true)
             try? FileManager.default.removeItem(at: folder)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            return await set.writeExport(to: folder, text: editor.sampleText) != nil
+            return await set.writeExport(to: folder, text: editor.pageSampleText) != nil
         }
         if editor.startBuildIfNeeded() { await editor.buildSettled() }
         guard editor.outcome != nil, !editor.outcomeIsStale else { return false }

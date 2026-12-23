@@ -38,6 +38,25 @@ struct SourcePageTests {
         #expect(result.lineHeight > source.lineHeight, "成品 has the pseudo-vertical column pitch")
     }
 
+    /// A book pasted into the preview costs a page, not a book: one that was
+    /// laid out whole took 19 GB for a million characters. What the user
+    /// pasted stays in the text field.
+    @Test("regression fb20261224b: a pasted book fills the memory")
+    func regression_fb20261224b_longTextIsLaidOutAsOnePage() async throws {
+        let (_, editor, root) = try await makeEditor([TestFonts.fixture("ops.ttf")])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let book = String(repeating: "汉漢A", count: 100_000)
+        editor.sampleText = book
+        await editor.previewSettled()
+
+        let source = try #require(editor.sourcePage)
+        let result = try #require(editor.previewPage)
+        #expect(source.positions.count == 30_000 && result.positions.count == 30_000)
+        #expect(editor.sampleText == book)
+        let paths = Set(result.positions.compactMap { $0.glyph.map { ObjectIdentifier($0.path) } })
+        #expect(paths.count == 3, "positions with the same character share its outline")
+    }
+
     /// Changing the steps leaves 原字 as it was, not even recomputed: the
     /// very same path objects (a recomputation draws new ones). 成品 follows.
     @Test func sourcePageIgnoresStepChanges() async throws {

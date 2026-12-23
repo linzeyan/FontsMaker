@@ -62,7 +62,7 @@ final class EditorModel {
 
         nonisolated static func read(_ data: Data, faceIndex: Int, variation: [String: Double]) throws -> SourceFont {
             SourceFont(
-                data: data, font: try Font(data: data, faceIndex: faceIndex, variation: variation),
+                data: data, font: try EditorModel.previewFont(data, faceIndex: faceIndex, variation: variation),
                 faces: try Font.faces(in: [UInt8](data)), faceIndex: faceIndex, variation: variation)
         }
     }
@@ -71,6 +71,17 @@ final class EditorModel {
         case loading
         case loaded(SourceFont)
         case failed(String)
+    }
+
+    /// A font to preview from, never to write: without the source's outline
+    /// tables, which are decoded into `glyphs` and are most of the file.
+    nonisolated static func previewFont(
+        _ data: Data, faceIndex: Int = 0, variation: [String: Double] = [:]
+    ) throws -> Font {
+        var font = try Font(data: data, faceIndex: faceIndex, variation: variation)
+        font.tables["glyf"] = nil
+        font.tables["loca"] = nil
+        return font
     }
 
     static let cjkSampleText = """
@@ -163,6 +174,9 @@ final class EditorModel {
     /// font has loaded, as for the fonts FontsMaker started with.
     private(set) var fontHasCJK = true
 
+    /// The part of `sampleText` the page and the export check lay out.
+    var pageSampleText: String { PageText.shown(of: sampleText) }
+
     /// The text 還原預設 puts back, for this font.
     var defaultSampleText: String { EditorModel.defaultSampleText(hasCJK: fontHasCJK) }
     var rightsConfirmed: Bool {
@@ -190,6 +204,9 @@ final class EditorModel {
     /// the last ones computed, or nil before the first.
     private var previewPending = false
     private var previewTask: Task<Void, Never>?
+    /// The engine work of the latest preview. Cancelling `previewTask` does
+    /// not stop it, so the next preview waits for it rather than run beside it.
+    private var previewWork: Task<Void, Never>?
     /// The preview's stand-ins for s2t, one per options, derived off the main
     /// actor; the finished ones are also in `readyConverters`, so a preview
     /// can tell without waiting whether it has to.
@@ -256,7 +273,8 @@ final class EditorModel {
         let (faceIndex, variation) = (draft.faceIndex, draft.variation)
         do {
             let (source, hasCJK) = try await Task.detached(priority: .userInitiated) {
-                let source = try SourceFont.read(Data(contentsOf: url), faceIndex: faceIndex, variation: variation)
+                let source = try SourceFont.read(
+                    Data(contentsOf: url, options: .mappedIfSafe), faceIndex: faceIndex, variation: variation)
                 return (source, EditorModel.hasCJK(source.font))
             }.value
             fontHasCJK = hasCJK
@@ -425,8 +443,8 @@ final class EditorModel {
             secondFontLoads[id] = Task {
                 let result = await Task.detached(priority: .userInitiated) {
                     Result { () throws -> ReplacementFont in
-                        let data = try Data(contentsOf: url)
-                        return ReplacementFont(id: id, data: data, font: try Font(data: data))
+                        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                        return ReplacementFont(id: id, data: data, font: try EditorModel.previewFont(data))
                     }
                 }.value
                 if Task.isCancelled { return }
@@ -692,7 +710,7 @@ final class EditorModel {
             return
         }
         let steps = draft.steps
-        let text = sampleText
+        let text = pageSampleText
         let log = log
         previewPending = true
         previewTask = Task {
@@ -702,12 +720,16 @@ final class EditorModel {
             // Debounce: a slider drag sends a value per frame.
             try? await Task.sleep(for: .milliseconds(120))
             if Task.isCancelled { return }
+            await previewWork?.value
+            if Task.isCancelled { return }
             // Before the s2t converter, which can take 0.3 s with phrases:
             // 原字 needs none, and is shown at once.
             if sourcePage?.text != text {
-                let source = await Task.detached(priority: .userInitiated) {
+                let work = Task.detached(priority: .userInitiated) {
                     Result { try PageText.preview(of: text, steps: [], font: font, converter: nil).page }
-                }.value
+                }
+                previewWork = Task { _ = await work.value }
+                let source = await work.value
                 if Task.isCancelled { return }
                 switch source {
                 case .success(let page): sourcePage = page
@@ -732,7 +754,7 @@ final class EditorModel {
                 if Task.isCancelled { return }
             }
             preparingPhraseRules = false
-            let result = await Task.detached(priority: .userInitiated) { [converter] in
+            let work = Task.detached(priority: .userInitiated) { [converter] in
                 Result { () throws -> (PageText, GlyphPreview, Duration) in
                     let clock = ContinuousClock()
                     let start = clock.now
@@ -740,7 +762,9 @@ final class EditorModel {
                         of: text, steps: steps, font: font, converter: converter, replacements: replacements)
                     return (page, preview, clock.now - start)
                 }
-            }.value
+            }
+            previewWork = Task { _ = await work.value }
+            let result = await work.value
             if Task.isCancelled { return }
             switch result {
             case .success(let (page, preview, elapsed)):
@@ -922,7 +946,7 @@ final class EditorModel {
         let licenseURL = fontURL.deletingLastPathComponent().appendingPathComponent(
             EditorModel.licenseFileName(stem: fontURL.deletingPathExtension().lastPathComponent, license: entry.license))
         let licenseTextURL = licenseTextURL
-        let text = sampleText
+        let text = pageSampleText
         let replacements = Dictionary(
             outcome.recipe.replaceSteps.compactMap { step in
                 secondFonts[step.font.sha256].map { (step.font.sha256, $0.font) }

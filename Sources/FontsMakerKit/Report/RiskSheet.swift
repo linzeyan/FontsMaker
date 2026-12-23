@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreText
 import Foundation
 import ImageIO
+import os
 
 public enum RiskSheetError: Error, Equatable, Sendable, LocalizedError, CustomStringConvertible {
     case renderingFailed(String)
@@ -48,10 +49,15 @@ enum RiskSheet {
         let pages = stride(from: 0, to: entries.count, by: perPage).map {
             Array(entries[$0..<min(entries.count, $0 + perPage)])
         }
-        return try pages.enumerated().map { number, page in
+        let rendered = OSAllocatedUnfairLock(initialState: [Result<Data, any Error>?](repeating: nil, count: pages.count))
+        DispatchQueue.concurrentPerform(iterations: pages.count) { number in
             let pageTitle = pages.count > 1 ? "\(title)  (page \(number + 1)/\(pages.count))" : title
-            return try renderPage(page, source: source, emboldened: emboldened, title: pageTitle)
+            let png = autoreleasepool {
+                Result { try renderPage(pages[number], source: source, emboldened: emboldened, title: pageTitle) }
+            }
+            rendered.withLock { $0[number] = png }
         }
+        return try rendered.withLock { $0 }.map { try $0!.get() }
     }
 
     private static func renderPage(

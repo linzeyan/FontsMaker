@@ -28,16 +28,24 @@ struct PageText: Sendable {
     var lineGap: CGFloat
     var positions: [Position]
 
+    /// More characters than any page holds: 12 pt Latin on a page 1,500 pt
+    /// high is about 22,000.
+    static let maxCharacters = 30_000
+
+    /// The part of `text` a page can show. A pasted book costs no more than a full page.
+    static func shown(of text: String) -> String {
+        String(text.unicodeScalars.prefix(maxCharacters))
+    }
+
     /// `text` drawn with the engine preview's glyphs, which are keyed by character.
     init(_ text: String, preview: GlyphPreview) {
         unitsPerEm = CGFloat(preview.unitsPerEm)
         ascender = CGFloat(preview.hhea.ascender)
         descender = CGFloat(preview.hhea.descender)
         lineGap = CGFloat(preview.hhea.lineGap)
+        let glyphs = preview.glyphs.mapValues { RenderGlyph(path: $0.path, advance: CGFloat($0.advanceWidth)) }
         positions = text.unicodeScalars.map { scalar in
-            let glyph = scalar == "\n" ? nil : preview.glyphs[scalar.value]
-            return Position(
-                scalar: scalar, glyph: glyph.map { RenderGlyph(path: $0.path, advance: CGFloat($0.advanceWidth)) })
+            Position(scalar: scalar, glyph: scalar == "\n" ? nil : glyphs[scalar.value])
         }
     }
 

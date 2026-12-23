@@ -96,7 +96,7 @@ struct ExportActions: View {
             alert.addButton(withTitle: "取消")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        guard let checks = await set.writeExport(to: folder, text: editor.sampleText) else { return }
+        guard let checks = await set.writeExport(to: folder, text: editor.pageSampleText) else { return }
         set.markExported(checks, to: .savedFile)
         guard app.installTarget == .mac else { return }
         var failed: [String] = []

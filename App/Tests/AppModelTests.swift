@@ -214,6 +214,48 @@ struct AppModelTests {
         #expect(reopened.replacementProblem?.contains("Literata-VF.ttf") == true && !reopened.canBuild)
     }
 
+    /// Trying one font after another must not add up: a CJK font's editor
+    /// holds up to 300 MB, and an app that keeps them all is closed by the
+    /// system on a phone. The font before the current one stays as it was;
+    /// one let go comes back from its draft, without the last change lost.
+    @Test("regression fb20261224a: every font opened stays in memory")
+    func regression_fb20261224a_olderEditorsAreLetGo() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = AppModel(root: root, defaults: makeDefaults())
+        let names = ["ops.ttf", "minimal.ttf", "variable.ttf"]
+        await app.importFonts(names.map(TestFonts.fixture))
+        let ids = try names.map { name in try #require(app.library.entries.first { $0.fileName == name }).id }
+
+        weak var first: EditorModel?
+        do {
+            app.open(ids[0])
+            let editor = try #require(app.currentEditor)
+            await editor.load()
+            await editor.previewSettled()
+            editor.draft.emboldenWeight = 7
+            await editor.previewSettled()
+            first = editor
+        }
+        app.open(ids[1])
+        let second = try #require(app.currentEditor)
+        app.open(ids[0])
+        #expect(app.currentEditor === first, "going back to the font before keeps its editor")
+        app.open(ids[1])
+        #expect(app.currentEditor === second)
+
+        app.open(ids[2])
+        #expect(app.currentEditor != nil)
+        // Past the draft's 1 s debounce, whose task holds the editor.
+        try await Task.sleep(for: .milliseconds(1_500))
+        #expect(first == nil, "the third font lets the first one's editor go")
+
+        app.open(ids[0])
+        let reopened = try #require(app.currentEditor)
+        await reopened.load()
+        #expect(reopened.draft.emboldenWeight == 7)
+    }
+
     /// ⌘E from ② goes to ③ and leaves the export for its controls to run.
     @Test func exportShortcutGoesToExport() async throws {
         let root = try temporaryDirectory()

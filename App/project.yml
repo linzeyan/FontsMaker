@@ -139,6 +139,24 @@ targets:
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/FontsMaker.app/FontsMaker
         BUNDLE_LOADER: $(TEST_HOST)
 
+  # Stress driver for the engine and the app's models: a command line tool, so
+  # it runs headless in the test VM. Only the FontsMakerStress scheme builds it.
+  FontsMakerStress:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Sources/Shared/Models
+      - path: Stress
+    dependencies:
+      - package: FontsMaker
+        product: FontsMakerKit
+      - package: ZIPFoundation
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.fontsmaker.FontsMakerStress
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+
 schemes:
   FontsMaker:
     build:
@@ -170,3 +188,9 @@ schemes:
       config: Release
       targets:
         - FontsMakerBench
+  FontsMakerStress:
+    build:
+      targets:
+        FontsMakerStress: [run]
+    run:
+      config: Release

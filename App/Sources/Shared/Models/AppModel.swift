@@ -19,9 +19,9 @@ enum FlowStep: Int, CaseIterable, Comparable, Sendable {
     static func < (lhs: FlowStep, rhs: FlowStep) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
-/// App-wide state: the library, where the user is in the flow, and one
-/// editor per font opened this session (so switching fonts keeps each one's
-/// work; the drafts also outlive the session, see `EditorModel`).
+/// App-wide state: the library, where the user is in the flow, and the
+/// editors of the fonts opened last (`keptEditors`; the drafts outlive them,
+/// see `EditorModel`).
 @MainActor @Observable
 final class AppModel {
     /// UserDefaults keys; the views read the same keys through @AppStorage.
@@ -64,6 +64,12 @@ final class AppModel {
     private(set) var catalogReturn: FlowStep?
     // Created while a view body asks for it, so it must not be observed.
     @ObservationIgnored private var editors: [LibraryEntry.ID: EditorModel] = [:]
+    /// Fonts in the order they were opened, the latest last.
+    @ObservationIgnored private var opened: [LibraryEntry.ID] = []
+    /// The font being edited and the one before it, so going back and forth
+    /// between two keeps both and their finished builds. An editor of a CJK
+    /// font holds up to 300 MB; one let go reopens from its draft.
+    static let keptEditors = 2
     @ObservationIgnored private var styleSets: [LibraryEntry.ID: StyleSetModel] = [:]
 
     init(root: URL? = nil, defaults: UserDefaults = .standard, fetcher: Fetcher = Fetcher()) {
@@ -88,6 +94,7 @@ final class AppModel {
         // the app opens on it. Everyone else starts by picking.
         if !threeSteps, let last = defaults.string(forKey: Key.lastFont), canOpen(last) {
             currentFontID = last
+            opened = [last]
             step = .adjust
         }
         // A link's fonts open in ② like an imported file's; a catalog
@@ -156,6 +163,19 @@ final class AppModel {
         defaults.set(id, forKey: Key.lastFont)
         step = .adjust
         catalogReturn = nil
+        opened.removeAll { $0 == id }
+        opened.append(id)
+        closeOldEditors()
+    }
+
+    /// A build still running is left to finish; its editor goes the next
+    /// time a font is opened.
+    private func closeOldEditors() {
+        let kept = opened.suffix(AppModel.keptEditors)
+        for (id, editor) in editors where !kept.contains(id) && !editor.isBuilding {
+            editor.saveDraft()
+            editors[id] = nil
+        }
     }
 
     func canGo(to step: FlowStep) -> Bool {
@@ -229,6 +249,7 @@ final class AppModel {
         editors[id]?.cancelDraftSave()
         try library.remove(id)
         editors[id] = nil
+        opened.removeAll { $0 == id }
         styleSets[id] = nil
         for editor in editors.values { editor.libraryRemoved(id) }
         if currentFontID == id {
