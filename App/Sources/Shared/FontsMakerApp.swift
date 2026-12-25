@@ -81,6 +81,8 @@ private struct FlowCommands: Commands {
         #if os(macOS)
             CommandGroup(replacing: .help) {
                 Button("第三方授權") { openWindow(id: "licenses") }
+                Divider()
+                Link("贊助開發", destination: URL(string: "https://linzeyan.github.io/zh-tw/support/")!)
             }
         #endif
     }
