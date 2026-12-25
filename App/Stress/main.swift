@@ -543,7 +543,7 @@ func phaseDownload() async {
     for zip in zips where zip.pathExtension == "zip" {
         let archive = try! Data(contentsOf: zip)
         let (members, listMs) = time { try! FontArchive.fonts(in: archive) }
-        let (_, extractMs) = time { for member in members { _ = try! FontArchive.extract(member.path, from: archive) } }
+        let (_, extractMs) = time { _ = try! FontArchive.extract(members.map(\.path), from: archive) }
         emit("zip", ["file": zip.lastPathComponent, "members": members.count, "listMs": listMs, "extractMs": extractMs])
     }
 }

@@ -16,6 +16,7 @@ enum DownloadError: Error, Equatable {
     case noFontsInArchive
     case archiveUnreadable
     case memberMissing(String)
+    case memberTooLarge(String)
     case gitHubRateLimited
 
     var message: String {
@@ -31,6 +32,7 @@ enum DownloadError: Error, Equatable {
         case .noFontsInArchive: "這個 zip 裡沒有字型檔（.ttf、.otf 或 .ttc）。"
         case .archiveUnreadable: "這個 zip 無法解開，檔案可能不完整。"
         case .memberMissing(let path): "zip 裡找不到「\(path)」。來源可能改版了。"
+        case .memberTooLarge(let path): "zip 裡的「\(path)」解開後超過 512 MB，不像字型檔，沒有加入字型庫。"
         case .gitHubRateLimited: "GitHub 暫時拒絕查詢（每小時的查詢次數用完了）。請稍後再試，或直接貼字型檔的網址。"
         }
     }
@@ -120,12 +122,49 @@ enum FontArchive {
 
     static func isZip(_ data: Data) -> Bool { data.starts(with: [0x50, 0x4B, 0x03, 0x04]) }
 
+    static let maxMemberBytes = 512 << 20
+
     private static func open(_ data: Data) throws -> Archive {
+        guard sizesAreSane(data) else { throw DownloadError.archiveUnreadable }
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).zip")
+        defer { try? FileManager.default.removeItem(at: url) }
         do {
-            return try Archive(data: data, accessMode: .read)
+            try data.write(to: url)
+            return try Archive(url: url, accessMode: .read)
         } catch {
             throw DownloadError.archiveUnreadable
         }
+    }
+
+    private static func sizesAreSane(_ data: Data) -> Bool {
+        func value(at offset: Int, bytes: Int) -> UInt64 {
+            guard offset + bytes <= data.endIndex else { return 0 }
+            return data[offset..<offset + bytes].reversed().reduce(0) { $0 << 8 | UInt64($1) }
+        }
+        func fits(_ offsets: some Sequence<Int>) -> Bool {
+            offsets.allSatisfy { value(at: $0, bytes: 8) <= UInt64(UInt32.max) }
+        }
+        func every(_ signature: [UInt8], _ check: (Int) -> Bool) -> Bool {
+            var from = data.startIndex
+            while let found = data.range(of: Data(signature), in: from..<data.endIndex) {
+                guard check(found.lowerBound) else { return false }
+                from = found.upperBound
+            }
+            return true
+        }
+        return every([0x50, 0x4B, 0x06, 0x06]) { fits([$0 + 32, $0 + 40, $0 + 48]) }
+            && every([0x50, 0x4B, 0x01, 0x02]) { entry in
+                var extra = entry + 46 + Int(value(at: entry + 28, bytes: 2))
+                let end = extra + Int(value(at: entry + 30, bytes: 2))
+                while extra + 4 <= end {
+                    let next = extra + 4 + Int(value(at: extra + 2, bytes: 2))
+                    if value(at: extra, bytes: 2) == 1 && next <= end {
+                        guard fits(stride(from: extra + 4, to: next - 7, by: 8)) else { return false }
+                    }
+                    extra = next
+                }
+                return true
+            }
     }
 
     /// Font files, in archive order; macOS resource forks (`__MACOSX/`, `._*`) are not fonts.
@@ -135,17 +174,29 @@ enum FontArchive {
             guard entry.type == .file, !entry.path.hasPrefix("__MACOSX/"), !name.hasPrefix("._"),
                 fontExtensions.contains((name as NSString).pathExtension.lowercased())
             else { return nil }
-            return Member(path: entry.path, byteCount: Int(entry.uncompressedSize))
+            return Member(path: entry.path, byteCount: Int(clamping: entry.uncompressedSize))
         }
     }
 
-    static func extract(_ path: String, from data: Data) throws -> Data {
+    static func extract(_ paths: [String], from data: Data) throws -> [Data] {
         let archive = try open(data)
-        guard let entry = archive[path] else { throw DownloadError.memberMissing(path) }
+        return try paths.map { path in
+            guard let entry = archive[path] else { throw DownloadError.memberMissing(path) }
+            return try extract(entry, of: archive)
+        }
+    }
+
+    private static func extract(_ entry: Entry, of archive: Archive) throws -> Data {
+        guard entry.uncompressedSize <= maxMemberBytes else { throw DownloadError.memberTooLarge(entry.path) }
         var out = Data()
         out.reserveCapacity(Int(entry.uncompressedSize))
         do {
-            _ = try archive.extract(entry) { out.append($0) }
+            _ = try archive.extract(entry) { chunk in
+                guard out.count + chunk.count <= maxMemberBytes else { throw DownloadError.memberTooLarge(entry.path) }
+                out.append(chunk)
+            }
+        } catch let error as DownloadError {
+            throw error
         } catch {
             throw DownloadError.archiveUnreadable
         }
@@ -161,7 +212,7 @@ enum FontArchive {
                 && (name.hasPrefix("ofl") || name.hasPrefix("licen") || name.contains("open_font_license")
                     || name.contains("open font license"))
         }
-        guard let entry, let data = try? extract(entry.path, from: data) else { return nil }
+        guard let entry, let data = try? extract(entry, of: archive) else { return nil }
         return String(decoding: data, as: UTF8.self)
     }
 }
@@ -371,7 +422,7 @@ final class FontDownloads {
         let actual = sha256Hex(download)
         guard actual == font.sha256 else { throw DownloadError.checksumMismatch(expected: font.sha256, actual: actual) }
         guard let member = font.member else { return (download, String(decoding: license, as: UTF8.self)) }
-        let data = try FontArchive.extract(member.path, from: download)
+        let data = try FontArchive.extract([member.path], from: download)[0]
         let memberHash = sha256Hex(data)
         guard memberHash == member.sha256 else {
             throw DownloadError.checksumMismatch(expected: member.sha256, actual: memberHash)
@@ -466,10 +517,8 @@ final class FontDownloads {
         customTask = Task {
             do {
                 let fonts = try await Task.detached(priority: .userInitiated) {
-                    try members.map {
-                        LibraryModel.IncomingFont(
-                            fileName: $0.fileName, data: try FontArchive.extract($0.path, from: archive.data))
-                    }
+                    let files = try FontArchive.extract(members.map(\.path), from: archive.data)
+                    return zip(members, files).map { LibraryModel.IncomingFont(fileName: $0.fileName, data: $1) }
                 }.value
                 pendingArchive = nil
                 await finish(fonts, licenseText: archive.license)

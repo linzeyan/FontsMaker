@@ -374,6 +374,62 @@ struct DownloadTests {
         #expect(downloads.custom == .idle && opened == [entry.id] && downloads.lastImported == [entry.id])
     }
 
+    /// "開啟惡意的 zip 可能讓 App 結束": a zip whose sizes or offsets lie took
+    /// the whole app down, with the user's unsaved work; it must be refused
+    /// with a message like any other broken file.
+    @Test(arguments: [
+        ("the directory is past the end", 6, UInt32(0x7FFF_FFFF)),
+        ("the directory is not where it says", 6, UInt32(3)),
+        ("a font of 4 GB", 26, UInt32.max),
+        ("a font past the end", 4, UInt32(0x7FFF_FFFF)),
+    ])
+    func regression_fb20261225a_lyingZipIsRefused(_ name: String, _ back: Int, _ value: UInt32) async throws {
+        let (downloads, root) = try makeDownloads()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let ops = try Data(contentsOf: TestFonts.fixture("ops.ttf"))
+        var zip = try makeZip([("Ops.ttf", ops)])
+        // The end record is the last 22 bytes; the one directory entry, 46
+        // bytes and its name, is right before it.
+        let entry = zip.count - 22 - "Ops.ttf".utf8.count
+        let at = name.hasPrefix("a font") ? entry - (back == 4 ? 4 : 22) : zip.count - back
+        zip.replaceSubrange(at..<at + 4, with: withUnsafeBytes(of: value.littleEndian) { Data($0) })
+        let url = URL(string: "https://stub-\(UUID().uuidString.lowercased()).test/evil.zip")!
+        StubProtocol.serve([url: .ok(zip)])
+        downloads.resolve(url.absoluteString)
+        await downloads.customSettled()  // the download
+        await downloads.customSettled()  // unpacking its only font
+        guard case .failed = downloads.custom else {
+            Issue.record("\(name): not refused, \(downloads.custom)")
+            return
+        }
+        #expect(downloads.library.entries.isEmpty)
+    }
+
+    /// The same through the 64-bit sizes a ZIP64 entry carries, which the zip
+    /// library adds up and converts without checking.
+    @Test func hugeZip64SizeIsRefused() throws {
+        func bytes<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        let plain = try makeZip([("Ops.ttf", Data(repeating: 7, count: 100))])
+        let entry = plain.count - 22 - 46 - 7
+        for size in [UInt64.max, UInt64(Int64.max) + 1, 1 << 40] {
+            var zip = plain
+            zip.insert(contentsOf: bytes(UInt16(1)) + bytes(UInt16(8)) + bytes(size), at: entry + 46 + 7)
+            zip.replaceSubrange(entry + 30..<entry + 32, with: bytes(UInt16(12)))
+            zip.replaceSubrange(entry + 24..<entry + 28, with: bytes(UInt32.max))
+            #expect(throws: DownloadError.archiveUnreadable) { try FontArchive.fonts(in: zip) }
+        }
+    }
+
+    /// A few MB can unpack to gigabytes: unpacking stops at the limit even
+    /// when the zip says the file is small.
+    @Test func zipBombStopsAtTheLimit() throws {
+        var zip = try makeZip([("Bomb.ttf", Data(count: FontArchive.maxMemberBytes + 1))])
+        #expect(throws: DownloadError.memberTooLarge("Bomb.ttf")) { try FontArchive.extract(["Bomb.ttf"], from: zip) }
+        let size = zip.count - 22 - "Bomb.ttf".utf8.count - 22
+        zip.replaceSubrange(size..<size + 4, with: withUnsafeBytes(of: UInt32(10).littleEndian) { Data($0) })
+        #expect(throws: DownloadError.memberTooLarge("Bomb.ttf")) { try FontArchive.extract(["Bomb.ttf"], from: zip) }
+    }
+
     /// GitHub's anonymous quota runs out after 60 queries an hour: that is
     /// said plainly, with what to do instead, not as an HTTP error.
     @Test func gitHubRateLimitIsExplained() async throws {
