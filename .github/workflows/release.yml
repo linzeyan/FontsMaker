@@ -6,6 +6,8 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # A trial: builds, signs and notarizes, publishes nothing.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,7 +24,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: The macOS app can be signed and notarized
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash .github/scripts/macos-notarize.sh check
       - name: Something to release since the previous tag
+        if: github.ref_type == 'tag'
         run: |
           skip=(--exclude '*-*')
           if [[ $GITHUB_REF_NAME == *-* ]]; then skip=(); fi
@@ -48,7 +60,8 @@ jobs:
       - name: Tag matches App/project.yml
         run: |
           version=$(awk -F'"' '/MARKETING_VERSION:/ {print $2}' App/project.yml)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match App/project.yml MARKETING_VERSION $version"
             exit 1
           fi
@@ -59,7 +72,26 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_27.1.app
           xcodebuild -version
       - run: command -v xcodegen > /dev/null || brew install xcodegen
-      - run: make dist VERSION="${GITHUB_REF_NAME#v}"
+      - name: Import the Developer ID certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash .github/scripts/macos-notarize.sh import
+      - run: make mac
+      - name: Notarize and staple
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          bash .github/scripts/macos-notarize.sh submit build/mac/FontsMaker.zip
+          xcrun stapler staple build/mac/export/FontsMaker.app
+      - run: make dist VERSION="$VERSION"
+      - run: bash .github/scripts/macos-notarize.sh verify "build/dist/FontsMaker-$VERSION-macos-universal.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: macos
@@ -68,6 +100,7 @@ jobs:
 
   release:
     needs: [macos]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -90,7 +123,7 @@ jobs:
             --notes "$(cat <<'EOF'
           ## 安裝
 
-          **App（macOS 14 以上）**：下載 `FontsMaker-…-macos-universal.zip`，解壓縮後把 FontsMaker.app 拖進「應用程式」。App 沒有經過 Apple 公證，第一次開啟會被擋下：到「系統設定 › 隱私權與安全性」按「強制打開」，之後就能正常開啟。
+          **App（macOS 14 以上）**：下載 `FontsMaker-…-macos-universal.zip`，解壓縮後把 FontsMaker.app 拖進「應用程式」。
 
           **命令列工具**：下載 `FontsMaker-CLI-…-macos-universal.zip`，解開的資料夾裡 `fontsmaker` 和 `FontsMaker_FontsMakerKit.bundle` 要放在一起。先在終端機執行 `xattr -dr com.apple.quarantine FontsMaker-CLI-…`，系統才不會擋下沒有公證的執行檔。用法見 README。
 
